@@ -44,4 +44,60 @@ describe("BookingService.book", () => {
     const { service } = setup({ MAX_BOOKING_DAYS_AHEAD: "2" });
     expect(() => service.book(visit("tech-1", "09:00", "10:00"))).toThrow(InvalidBookingError);
   });
+
+  describe("buffer between appointments", () => {
+    it("accepts a booking more than 15 minutes after the previous ends", () => {
+      const { service } = setup();
+      service.book(visit("tech-1", "09:00", "10:00"));
+      expect(service.book(visit("tech-1", "10:30", "11:30")).status).toBe("scheduled");
+    });
+
+    it("accepts a booking exactly 15 minutes after the previous ends", () => {
+      const { service } = setup();
+      service.book(visit("tech-1", "09:00", "10:00"));
+      expect(service.book(visit("tech-1", "10:15", "11:15")).status).toBe("scheduled");
+    });
+
+    it("rejects a booking less than 15 minutes after the previous ends", () => {
+      const { service } = setup();
+      service.book(visit("tech-1", "09:00", "10:00"));
+      expect(() => service.book(visit("tech-1", "10:14", "11:00"))).toThrow(BookingConflictError);
+      expect(() => service.book(visit("tech-1", "10:00", "11:00"))).toThrow(BookingConflictError);
+    });
+
+    it("does not affect other technicians", () => {
+      const { service } = setup();
+      service.book(visit("tech-1", "09:00", "10:00"));
+      expect(service.book(visit("tech-2", "10:00", "11:00")).technicianId).toBe("tech-2");
+    });
+
+    it("rejects a booking that ends less than 15 minutes before the next appointment", () => {
+      const { service } = setup();
+      service.book(visit("tech-1", "10:05", "11:00"));
+      expect(() => service.book(visit("tech-1", "09:00", "10:00"))).toThrow(BookingConflictError);
+    });
+
+    it("accepts a booking that ends exactly 15 minutes before the next appointment", () => {
+      const { service } = setup();
+      service.book(visit("tech-1", "10:15", "11:00"));
+      expect(service.book(visit("tech-1", "09:00", "10:00")).status).toBe("scheduled");
+    });
+
+    it("does not count a cancelled appointment that ends 5 minutes before as the previous one", () => {
+      const { service } = setup();
+      const first = service.book(visit("tech-1", "09:00", "10:00"));
+      service.cancel(first.id);
+      expect(service.book(visit("tech-1", "10:05", "11:00")).status).toBe("scheduled");
+    });
+
+    it("reads the buffer from BOOKING_BUFFER_MINUTES", () => {
+      const { service } = setup({ BOOKING_BUFFER_MINUTES: "30" });
+      service.book(visit("tech-1", "09:00", "10:00"));
+      expect(() => service.book(visit("tech-1", "10:20", "11:20"))).toThrow(BookingConflictError);
+    });
+
+    it("defaults the buffer to 15 minutes", () => {
+      expect(setup().config.bookingBufferMinutes).toBe(15);
+    });
+  });
 });
