@@ -83,6 +83,13 @@ describe("BookingService.book", () => {
       expect(service.book(visit("tech-1", "09:00", "10:00")).status).toBe("scheduled");
     });
 
+    it("does not count a cancelled appointment that ends 5 minutes before as the previous one", () => {
+      const { service } = setup();
+      const first = service.book(visit("tech-1", "09:00", "10:00"));
+      service.cancel(first.id);
+      expect(service.book(visit("tech-1", "10:05", "11:00")).status).toBe("scheduled");
+    });
+
     it("reads the buffer from BOOKING_BUFFER_MINUTES", () => {
       const { service } = setup({ BOOKING_BUFFER_MINUTES: "30" });
       service.book(visit("tech-1", "09:00", "10:00"));
