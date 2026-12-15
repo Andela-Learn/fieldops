@@ -91,6 +91,7 @@ export class BookingService {
     const appointment = this.getOrThrow(appointmentId);
     const cancelled = transition(appointment, "cancelled", this.deps);
     this.deps.repo.update(cancelled);
+    this.deps.calendar.invalidate(cancelled.technicianId);
     logger.info("appointment cancelled", { appointmentId: cancelled.id });
     return cancelled;
   }

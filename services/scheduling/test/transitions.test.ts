@@ -26,6 +26,36 @@ describe("transition", () => {
     ]);
   });
 
+  it.each([
+    ["scheduled", "in_progress"],
+    ["scheduled", "cancelled"],
+    ["in_progress", "completed"],
+    ["in_progress", "cancelled"],
+    // FO-398: the technician app can resend "completed" after offline sync.
+    ["completed", "completed"],
+  ] as const)("allows %s -> %s", (from, to) => {
+    const events = new InMemoryStatusEventLog();
+    const clock = frozenClock("2026-10-05T09:01:00Z");
+    expect(transition({ ...appointment, status: from }, to, { events, clock }).status).toBe(to);
+    expect(events.events).toHaveLength(1);
+  });
+
+  it.each([
+    ["scheduled", "completed"],
+    ["scheduled", "scheduled"],
+    ["in_progress", "scheduled"],
+    ["completed", "cancelled"],
+    ["cancelled", "scheduled"],
+    ["cancelled", "cancelled"],
+  ] as const)("rejects %s -> %s without recording it", (from, to) => {
+    const events = new InMemoryStatusEventLog();
+    const clock = frozenClock("2026-10-05T09:01:00Z");
+    expect(() => transition({ ...appointment, status: from }, to, { events, clock })).toThrow(
+      InvalidTransitionError,
+    );
+    expect(events.events).toHaveLength(0);
+  });
+
   it("rejects a change that is not allowed", () => {
     const events = new InMemoryStatusEventLog();
     const clock = frozenClock("2026-10-05T09:01:00Z");
