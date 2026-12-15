@@ -12,7 +12,7 @@ import {
   InvalidTransitionError,
 } from "../errors.ts";
 import { transition } from "../status/transitions.ts";
-import { overlaps } from "./overlap.ts";
+import { conflictsWithBuffer } from "./overlap.ts";
 
 export interface BookingRequest {
   technicianId: string;
@@ -43,7 +43,11 @@ export class BookingService {
 
     const clash = this.deps.calendar
       .appointmentsFor(request.technicianId)
-      .find((existing) => existing.status !== "cancelled" && overlaps(existing, request));
+      .find(
+        (existing) =>
+          existing.status !== "cancelled" &&
+          conflictsWithBuffer(existing, request, this.deps.config.bookingBufferMinutes),
+      );
     if (clash) {
       throw new BookingConflictError(request.technicianId, request.startsAt, clash.id);
     }
@@ -71,11 +75,9 @@ export class BookingService {
     }
     this.checkTimes(startsAt, endsAt);
 
-    const newStart = Date.parse(startsAt);
-    const newEnd = Date.parse(endsAt);
     for (const other of this.deps.repo.listForTechnician(appointment.technicianId)) {
       if (other.id === appointment.id || other.status !== "scheduled") continue;
-      if (newStart < Date.parse(other.endsAt) && Date.parse(other.startsAt) < newEnd) {
+      if (conflictsWithBuffer(other, { startsAt, endsAt }, this.deps.config.bookingBufferMinutes)) {
         throw new BookingConflictError(appointment.technicianId, startsAt, other.id);
       }
     }

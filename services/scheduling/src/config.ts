@@ -6,6 +6,8 @@ export interface SchedulingConfig {
   calendarCacheSeconds: number;
   /** How far ahead a customer can book, in days. */
   maxBookingDaysAhead: number;
+  /** Minimum gap between a technician's appointments, in minutes. */
+  bookingBufferMinutes: number;
 }
 
 function intFromEnv(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -22,5 +24,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SchedulingConf
   return {
     calendarCacheSeconds: intFromEnv(env, "CALENDAR_CACHE_SECONDS", 300),
     maxBookingDaysAhead: intFromEnv(env, "MAX_BOOKING_DAYS_AHEAD", 60),
+    bookingBufferMinutes: intFromEnv(env, "BOOKING_BUFFER_MINUTES", 15),
   };
 }
