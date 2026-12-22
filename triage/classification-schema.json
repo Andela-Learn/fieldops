@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "properties": {
+    "ticket_id": { "type": "string" },
+    "classification": {
+      "type": "string",
+      "enum": ["defect", "feature", "enhancement"]
+    },
+    "evidence": { "type": "string" },
+    "reason": { "type": "string" },
+    "review_required": { "type": "boolean" }
+  },
+  "required": [
+    "ticket_id",
+    "classification",
+    "evidence",
+    "reason",
+    "review_required"
+  ]
+}

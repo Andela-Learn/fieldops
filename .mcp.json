@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "queue": {
+      "type": "stdio",
+      "command": "python",
+      "args": [
+        "triage/queue/queue_mcp_server.py",
+        "--queue",
+        "triage/queue/queue.json"
+      ],
+      "env": {}
+    }
+  }
+}

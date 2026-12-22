@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__queue__search_issues",
+      "mcp__queue__get_issue"
+    ],
+    "ask": [
+      "mcp__queue__update_issue_field",
+      "mcp__queue__transition_issue"
+    ]
+  }
+}
