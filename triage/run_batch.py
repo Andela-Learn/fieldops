@@ -1,9 +1,12 @@
 import json
+import logging
 import shutil
 import subprocess
 import sys
-import traceback
 from pathlib import Path
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("run_batch")
 
 if len(sys.argv) != 4:
     raise SystemExit(
@@ -16,9 +19,14 @@ prompt_path = Path(sys.argv[2])
 output_path = Path(sys.argv[3])
 schema_path = Path("triage/classification-schema.json")
 
+claude_exe = shutil.which("claude")
+if claude_exe is None:
+    raise SystemExit("claude CLI not found on PATH")
+
 template = prompt_path.read_text(encoding="utf-8")
+# Compact single-line JSON: multi-line arguments get mangled by claude.CMD on Windows.
 schema = json.dumps(json.loads(schema_path.read_text(encoding="utf-8")))
-print(f"Schema:\n{schema}\n")
+log.debug("Schema: %s", schema)
 
 tickets = [
     json.loads(line)
@@ -28,25 +36,26 @@ tickets = [
 
 output_path.parent.mkdir(parents=True, exist_ok=True)
 
+# Write to a temp file and rename on success, so a failed run never clobbers
+# the previous output. On failure the partial results stay in the .partial file.
+partial_path = output_path.with_name(output_path.name + ".partial")
+
 try:
-    with output_path.open("w", encoding="utf-8") as output:
+    with partial_path.open("w", encoding="utf-8") as output:
         for ticket in tickets:
+            ticket_id = ticket["ticket_id"]
             supplied_ticket = (
-                f'Ticket ID: {ticket["ticket_id"]}\n'
+                f'Ticket ID: {ticket_id}\n'
                 f'Ticket text: {ticket["ticket_text"]}'
             )
-            prompt = template.replace("{{TICKET}}", supplied_ticket).replace("\n", "\\n")
-            print(f"Prompt for ticket {ticket['ticket_id']}:\n{prompt}\n")
+            prompt = template.replace("{{TICKET}}", supplied_ticket)
+            log.debug("Prompt for %s:\n%s", ticket_id, prompt)
 
-            claude_exe = shutil.which("claude")
-            if claude_exe is None:
-                raise SystemExit("claude CLI not found on PATH")
-
+            # The prompt goes in on stdin: multi-line arguments break claude.CMD on Windows.
             command = [
                 claude_exe,
                 "--bare",
                 "-p",
-                prompt,
                 "--tools",
                 "",
                 "--permission-mode",
@@ -56,11 +65,12 @@ try:
                 "--output-format",
                 "json",
                 "--json-schema",
-                f"""{schema}""",
+                schema,
             ]
 
             run = subprocess.run(
                 command,
+                input=prompt,
                 capture_output=True,
                 text=True,
                 check=True,
@@ -71,37 +81,27 @@ try:
                 result.get("subtype") != "success"
                 or result.get("structured_output") is None
             ):
-                raise RuntimeError(
-                    f'No structured result for {ticket["ticket_id"]}'
-                )
+                raise RuntimeError(f"No structured result for {ticket_id}")
 
             classification = result["structured_output"]
-            if classification["ticket_id"] != ticket["ticket_id"]:
+            if classification["ticket_id"] != ticket_id:
                 raise RuntimeError(
-                    f'Expected {ticket["ticket_id"]}, '
-                    f'got {classification["ticket_id"]}'
+                    f'Expected {ticket_id}, got {classification["ticket_id"]}'
                 )
 
             output.write(json.dumps(classification) + "\n")
-            print(f"Classification for ticket {ticket['ticket_id']}:\n{json.dumps(classification)}\n")
-            print(f"Finished processing ticket {ticket['ticket_id']}\n")
-            print("-" * 80)
-            
-except FileNotFoundError as exc:
-    # Raised by output_path.open() or by subprocess.run() if `claude` is not on PATH.
-    traceback.print_exc()
-    print(
-        f"FileNotFoundError: {exc}\n"
-        f"  missing file : {exc.filename!r}\n"
-        f"  cwd          : {Path.cwd()}\n"
-        f"  output_path  : {output_path.resolve()}\n"
-        f"  claude on PATH: {shutil.which('claude')}",
-        file=sys.stderr,
+            log.info("%s -> %s", ticket_id, classification["classification"])
+            log.debug("Classification for %s: %s", ticket_id, classification)
+
+except subprocess.CalledProcessError as exc:
+    log.error(
+        "claude exited with status %s\nstdout: %s\nstderr: %s",
+        exc.returncode,
+        exc.stdout,
+        exc.stderr,
     )
+    log.error("Partial results kept in %s", partial_path)
     raise SystemExit(1)
 
-except subprocess.CalledProcessError as e:
-    print(e.stdout, e.stderr, file=sys.stderr)
-    raise SystemExit(1)
-
-print(f"Wrote {len(tickets)} classifications to {output_path}")
+partial_path.replace(output_path)
+log.info("Wrote %d classifications to %s", len(tickets), output_path)
